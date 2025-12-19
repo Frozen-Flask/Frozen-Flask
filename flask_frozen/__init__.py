@@ -19,6 +19,7 @@ import datetime
 import mimetypes
 import os
 import posixpath
+import typing
 import warnings
 from collections import namedtuple
 from collections.abc import Mapping
@@ -27,6 +28,7 @@ from fnmatch import fnmatch
 from functools import partial
 from pathlib import Path
 from threading import Lock
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 from unicodedata import normalize
 from urllib.parse import unquote, urlsplit
 
@@ -59,6 +61,18 @@ class RedirectWarning(FrozenFlaskWarning):
 Page = namedtuple('Page', 'url path')
 
 
+GeneratorReturn = Iterable[Union[
+    # '/url'
+    str,
+    # {'args': values}
+    typing.Mapping[str, Any],
+    # ('endpoint', {'args': values})
+    Tuple[str, typing.Mapping[str, Any]],
+    # ('endpoint', {'args': values}, last_modified)
+    Tuple[str, typing.Mapping[str, Any], datetime.datetime]
+]]
+
+
 class Freezer:
     """Flask app freezer.
 
@@ -76,9 +90,14 @@ class Freezer:
 
         .. versionadded:: 0.6
     """
-    def __init__(self, app=None, with_static_files=True,
-                 with_no_argument_rules=True, log_url_for=True):
-        self.url_generators = []
+    def __init__(
+        self,
+        app: Optional[Flask] = None,
+        with_static_files=True,
+        with_no_argument_rules=True,
+        log_url_for=True,
+    ):
+        self.url_generators: List[Callable[[], GeneratorReturn]] = []
         self.log_url_for = log_url_for
         if with_static_files:
             self.register_generator(self.static_files_urls)
@@ -108,7 +127,7 @@ class Freezer:
             app.config.setdefault('FREEZER_REDIRECT_POLICY', 'follow')
             app.config.setdefault('FREEZER_SKIP_EXISTING', False)
 
-    def register_generator(self, function):
+    def register_generator(self, function: Callable[[], GeneratorReturn]):
         """Register a function as an URL generator.
 
         The function should return an iterable of URL paths or
@@ -402,7 +421,7 @@ class Freezer:
             elif rule.endpoint == 'static':
                 yield rule.endpoint
 
-    def static_files_urls(self):
+    def static_files_urls(self) -> Iterable[Tuple[str, Dict[str, Any]]]:
         """URL generator for static files for app and all its blueprints."""
         for endpoint in self._static_rules_endpoints():
             view = self.app.view_functions[endpoint]
@@ -415,7 +434,7 @@ class Freezer:
             for filename in walk_directory(root, ignore=ignore):
                 yield endpoint, {'filename': filename}
 
-    def no_argument_rules_urls(self):
+    def no_argument_rules_urls(self) -> Iterable[Tuple[str, Dict[str, Any]]]:
         """URL generator for URL rules that take no arguments."""
         for rule in self.app.url_map.iter_rules():
             if not rule.arguments and 'GET' in rule.methods:
